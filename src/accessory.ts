@@ -328,12 +328,12 @@ export class SensusWaterMeterAccessory {
     // Update custom Eve characteristics
     // - eveConsumptionChar (E863F10D, Current Power / Consumption in Watts) displays daily value
     this.eveConsumptionChar.updateValue(dailyUsageDisplay);
-    // - eveTotalChar (E863F10C, Total Consumption) shows the value as-is, labeled kWh.
-    //   Use the current billing-period total rather than the lifetime odometer: the
-    //   odometer is tens of millions of gallons, which overflowed the characteristic's
-    //   max and made Eve's derived "Total Cost" meaningless. With the billing total,
-    //   setting Eve's energy price to your water price per gallon gives a bill estimate.
-    this.eveTotalChar.updateValue(billingDisplay);
+    // - eveTotalChar (E863F10C, Total Consumption) is shown in kWh. Report the current
+    //   billing-period total (the lifetime odometer overflows the characteristic) on the
+    //   same scale as the history graph, where 1 Wh = 1 gallon: kWh = gallons / 1000.
+    //   Setting Eve's energy price to the water rate per 1,000 gallons then makes both
+    //   Total Cost and Projected Cost real water costs.
+    this.eveTotalChar.updateValue(billingDisplay / 1000);
 
     // Add newly available hourly usage to Eve's history graph
     this.logHourlyHistory(hourly).catch((err) =>

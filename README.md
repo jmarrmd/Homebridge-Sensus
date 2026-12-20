@@ -102,9 +102,10 @@ them up. Leave it at `1` if your readings already match.
   notifications.
 - **Eve for HomeKit app** — the same accessory exposes *Water Consumption* (daily) and
   *Total Water Consumption* (current billing period) characteristics. Eve has no water
-  units, so these are labeled W and kWh; the numbers are gallons (or liters). Eve's
-  *Total Cost* is the total times the energy price set in Eve, so set that price to your
-  water rate per gallon to get a bill estimate.
+  units, so it labels them as energy: *Consumption* shows today's gallons as W, and the
+  total and the history graph use **1 Wh = 1 gallon** (so 6.84 kWh = 6,840 gallons).
+  Set Eve's energy price to your water rate **per 1,000 gallons** and *Total Cost* and
+  *Projected Cost* become water cost estimates.
 - **Eve history graph** — each hour's usage is recorded in Eve's history, where
   **1 Wh = 1 gallon** (1 kWh = 1,000 gallons; liters if `displayUnit` is `l`). Sensus
   publishes hourly data the next day, so the graph shows hours through last midnight and
