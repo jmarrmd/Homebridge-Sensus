@@ -188,6 +188,16 @@ export class SensusWaterMeterAccessory {
     return char;
   }
 
+  /** Time (seconds) of the newest entry in fakegato's history, or 0 if it is empty. */
+  private newestHistoryEntrySec(): number {
+    const h = this.historyService;
+    if (!h.usedMemory || !Array.isArray(h.history) || !h.memorySize) {
+      return 0;
+    }
+    const entry = h.history[h.lastEntry % h.memorySize];
+    return typeof entry?.time === 'number' ? entry.time : 0;
+  }
+
   /** Resolves true once fakegato has loaded its persisted history from disk. */
   private async waitForHistoryLoaded(timeoutMs = 10_000): Promise<boolean> {
     const start = Date.now();
@@ -215,7 +225,13 @@ export class SensusWaterMeterAccessory {
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const extra: any = this.historyService.getExtraPersistedData() ?? {};
-    const lastLoggedSec = typeof extra.lastHourStart === 'number' ? extra.lastHourStart : 0;
+    // Eve reads history in order, so never write an hour that starts before the newest
+    // existing entry (e.g. a history file left behind by an older version of the plugin).
+    const newestEntrySec = this.newestHistoryEntrySec();
+    const lastLoggedSec = Math.max(
+      typeof extra.lastHourStart === 'number' ? extra.lastHourStart : 0,
+      newestEntrySec - 1,
+    );
     const nowSec = Date.now() / 1000;
 
     const pending = hourly
