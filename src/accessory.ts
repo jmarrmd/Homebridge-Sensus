@@ -1,12 +1,18 @@
 import { PlatformAccessory, CharacteristicValue, Service, Characteristic } from 'homebridge';
 import { SensusAnalyticsPlatform } from './platform';
-import { SensusAnalyticsApi, SensusData } from './sensusApi';
+import { SensusAnalyticsApi, SensusData, HourlyEntry } from './sensusApi';
 
 // Eve for HomeKit custom characteristic UUIDs for water meters
 const EVE_UUID_WATER_CONSUMPTION = 'E863F10D-079E-48FF-8F27-9C2605A29F52'; // daily usage
 const EVE_UUID_TOTAL_WATER = 'E863F10C-079E-48FF-8F27-9C2605A29F52';       // billing-period total
 
 const DEFAULT_POLL_INTERVAL_MINUTES = 30;
+
+// Eve history entries store power as an unsigned 16-bit value in tenths of a watt.
+const EVE_MAX_HISTORY_POWER = 6553.5;
+// Eve energy history is sampled every 10 minutes; each hour becomes 6 samples.
+const HISTORY_SAMPLE_SECONDS = 600;
+const HISTORY_SAMPLES_PER_HOUR = 6;
 
 export class SensusWaterMeterAccessory {
   private readonly leakService: Service;
@@ -18,6 +24,10 @@ export class SensusWaterMeterAccessory {
   // Direct references to Eve custom characteristics to avoid UUID lookups on update
   private readonly eveConsumptionChar: Characteristic;
   private readonly eveTotalChar: Characteristic;
+
+  // fakegato-history service that feeds Eve's consumption graph
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private readonly historyService: any;
 
   private lastData: SensusData | null = null;
 
@@ -84,6 +94,28 @@ export class SensusWaterMeterAccessory {
       [hap.Perms.NOTIFY, hap.Perms.PAIRED_READ],
       0, 1_000_000_000, 0.001,
     );
+
+    // ── Eve History (fakegato) ────────────────────────────────────────────
+    // Sensus delivers hourly usage a day late, so the built-in 10-minute timer is
+    // disabled: we write each finished hour ourselves, back-dated to when it happened.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const FakeGatoHistoryService = require('fakegato-history')(platform.api);
+    this.historyService = new FakeGatoHistoryService('energy', this.accessory, {
+      log: platform.log,
+      storage: 'fs',
+      disableTimer: true,
+      disableRepeatLastData: true,
+    });
+
+    // fakegato saves the whole history file after every entry, and its writer retries
+    // queued writes in no particular order. Logging a day of hours at once can then leave
+    // an older snapshot on disk. Collapse those saves into one write of the latest state.
+    const saveNow = this.historyService.save.bind(this.historyService);
+    let saveTimer: NodeJS.Timeout | undefined;
+    this.historyService.save = () => {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(saveNow, 2000);
+    };
 
     // ── Start polling ─────────────────────────────────────────────────────
     this.poll();
@@ -156,6 +188,73 @@ export class SensusWaterMeterAccessory {
     return char;
   }
 
+  /** Resolves true once fakegato has loaded its persisted history from disk. */
+  private async waitForHistoryLoaded(timeoutMs = 10_000): Promise<boolean> {
+    const start = Date.now();
+    while (!this.historyService.isHistoryLoaded()) {
+      if (Date.now() - start > timeoutMs) {
+        return false;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return true;
+  }
+
+  /**
+   * Writes finished hours that haven't been logged yet to Eve's history.
+   *
+   * Eve's energy graph integrates power over time, so an hour of N gallons is written as
+   * six 10-minute samples of N watts: Eve then shows that hour as N Wh. In other words,
+   * 1 Wh in Eve = 1 gallon (or liter, per displayUnit), and 1 kWh = 1,000 gallons.
+   */
+  private async logHourlyHistory(hourly: HourlyEntry[]): Promise<void> {
+    if (!(await this.waitForHistoryLoaded())) {
+      this.platform.log.debug('Sensus Analytics: history not loaded yet, will retry next poll');
+      return;
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const extra: any = this.historyService.getExtraPersistedData() ?? {};
+    const lastLoggedSec = typeof extra.lastHourStart === 'number' ? extra.lastHourStart : 0;
+    const nowSec = Date.now() / 1000;
+
+    const pending = hourly
+      .map((h) => ({
+        ...h,
+        // Sensus timestamps are milliseconds; accept seconds too, just in case.
+        startSec: Math.floor(h.timestamp > 1e12 ? h.timestamp / 1000 : h.timestamp),
+      }))
+      .filter((h) => Number.isFinite(h.startSec) && h.startSec > lastLoggedSec)
+      // Only log complete hours, so a partially reported hour is never frozen in history.
+      .filter((h) => h.startSec + 3600 <= nowSec)
+      .sort((a, b) => a.startSec - b.startSec);
+
+    if (pending.length === 0) {
+      return;
+    }
+
+    let newest = lastLoggedSec;
+    for (const hour of pending) {
+      const gallons = this.convertSensusValueToGallons(hour.usage || 0, hour.usageUnit);
+      const amount = this.convertGallonsToDisplayUnit(gallons);
+      const power = Math.min(Math.max(amount, 0), EVE_MAX_HISTORY_POWER);
+      if (amount > EVE_MAX_HISTORY_POWER) {
+        this.platform.log.warn(
+          `Sensus Analytics: hour at ${new Date(hour.startSec * 1000).toISOString()} used ` +
+          `${amount.toFixed(1)} ${this.displayUnit}, capped at ${EVE_MAX_HISTORY_POWER} in Eve history`,
+        );
+      }
+      for (let i = 1; i <= HISTORY_SAMPLES_PER_HOUR; i++) {
+        this.historyService.addEntry({ time: hour.startSec + i * HISTORY_SAMPLE_SECONDS, power });
+      }
+      newest = hour.startSec;
+    }
+
+    this.historyService.setExtraPersistedData({ ...extra, lastHourStart: newest });
+    this.historyService.save();
+    this.platform.log.debug(`Sensus Analytics: logged ${pending.length} hour(s) to Eve history`);
+  }
+
   /** Called by HomeKit to read the current leak state. */
   private handleLeakDetectedGet(): CharacteristicValue {
     const { LEAK_DETECTED, LEAK_NOT_DETECTED } = this.platform.Characteristic.LeakDetected;
@@ -218,6 +317,11 @@ export class SensusWaterMeterAccessory {
     //   max and made Eve's derived "Total Cost" meaningless. With the billing total,
     //   setting Eve's energy price to your water price per gallon gives a bill estimate.
     this.eveTotalChar.updateValue(billingDisplay);
+
+    // Add newly available hourly usage to Eve's history graph
+    this.logHourlyHistory(hourly).catch((err) =>
+      this.platform.log.warn('Sensus Analytics: failed to update Eve history:', (err as Error).message),
+    );
 
     // Log a summary showing both raw units and HomeKit display units
     const lastHour = hourly.at(-1);

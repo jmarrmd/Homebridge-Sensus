@@ -18,8 +18,8 @@ app.
 
 - 💧 **Leak sensor in HomeKit** — triggers an alert when daily usage exceeds a
   configurable threshold, so you can get a push notification or run an automation.
-- 📊 **Eve consumption graphs** — daily usage and the current billing-period total are
-  exposed as Eve custom characteristics for historical graphing.
+- 📊 **Eve consumption graphs** — hourly usage history, daily usage, and the current
+  billing-period total are shown in the Eve app.
 - 🔄 **Automatic unit conversion** — raw meter readings (CCF, cubic feet, liters)
   are normalized to gallons internally, with an option to display in gallons or liters.
 - ⏱️ **Configurable polling** — choose how often to fetch fresh readings.
@@ -105,6 +105,11 @@ them up. Leave it at `1` if your readings already match.
   units, so these are labeled W and kWh; the numbers are gallons (or liters). Eve's
   *Total Cost* is the total times the energy price set in Eve, so set that price to your
   water rate per gallon to get a bill estimate.
+- **Eve history graph** — each hour's usage is recorded in Eve's history, where
+  **1 Wh = 1 gallon** (1 kWh = 1,000 gallons; liters if `displayUnit` is `l`). Sensus
+  publishes hourly data the next day, so the graph shows hours through last midnight and
+  today fills in tomorrow. History is kept across restarts, but if Homebridge is offline
+  for more than a day, the missed days are skipped.
 
 ## Troubleshooting
 
