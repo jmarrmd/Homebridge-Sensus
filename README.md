@@ -18,7 +18,7 @@ app.
 
 - 💧 **Leak sensor in HomeKit** — triggers an alert when daily usage exceeds a
   configurable threshold, so you can get a push notification or run an automation.
-- 📊 **Eve consumption graphs** — daily usage and a running total (odometer) are
+- 📊 **Eve consumption graphs** — daily usage and the current billing-period total are
   exposed as Eve custom characteristics for historical graphing.
 - 🔄 **Automatic unit conversion** — raw meter readings (CCF, cubic feet, liters)
   are normalized to gallons internally, with an option to display in gallons or liters.
@@ -101,8 +101,10 @@ them up. Leave it at `1` if your readings already match.
   most recent daily usage exceeds `leakThreshold`. Use it in automations or to receive
   notifications.
 - **Eve for HomeKit app** — the same accessory exposes *Water Consumption* (daily) and
-  *Total Water Consumption* (cumulative odometer) characteristics, which Eve renders as
-  historical graphs.
+  *Total Water Consumption* (current billing period) characteristics. Eve has no water
+  units, so these are labeled W and kWh; the numbers are gallons (or liters). Eve's
+  *Total Cost* is the total times the energy price set in Eve, so set that price to your
+  water rate per gallon to get a bill estimate.
 
 ## Troubleshooting
 

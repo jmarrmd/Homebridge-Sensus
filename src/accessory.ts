@@ -4,7 +4,7 @@ import { SensusAnalyticsApi, SensusData } from './sensusApi';
 
 // Eve for HomeKit custom characteristic UUIDs for water meters
 const EVE_UUID_WATER_CONSUMPTION = 'E863F10D-079E-48FF-8F27-9C2605A29F52'; // daily usage
-const EVE_UUID_TOTAL_WATER = 'E863F10C-079E-48FF-8F27-9C2605A29F52';       // odometer / total
+const EVE_UUID_TOTAL_WATER = 'E863F10C-079E-48FF-8F27-9C2605A29F52';       // billing-period total
 
 const DEFAULT_POLL_INTERVAL_MINUTES = 30;
 
@@ -207,13 +207,17 @@ export class SensusWaterMeterAccessory {
     // Convert from Gallons to configured display unit (gal or l)
     const dailyUsageDisplay = this.convertGallonsToDisplayUnit(dailyUsageGallons);
     const odometerDisplay = this.convertGallonsToDisplayUnit(odometerGallons);
+    const billingDisplay = this.convertGallonsToDisplayUnit(billingUsageGallons);
 
     // Update custom Eve characteristics
     // - eveConsumptionChar (E863F10D, Current Power / Consumption in Watts) displays daily value
     this.eveConsumptionChar.updateValue(dailyUsageDisplay);
-    // - eveTotalChar (E863F10C, Total Consumption in kWh) displays cumulative odometer
-    // Multiply by 1000 because Eve app divides E863F10C by 1000 to show kWh
-    this.eveTotalChar.updateValue(odometerDisplay * 1000);
+    // - eveTotalChar (E863F10C, Total Consumption) shows the value as-is, labeled kWh.
+    //   Use the current billing-period total rather than the lifetime odometer: the
+    //   odometer is tens of millions of gallons, which overflowed the characteristic's
+    //   max and made Eve's derived "Total Cost" meaningless. With the billing total,
+    //   setting Eve's energy price to your water price per gallon gives a bill estimate.
+    this.eveTotalChar.updateValue(billingDisplay);
 
     // Log a summary showing both raw units and HomeKit display units
     const lastHour = hourly.at(-1);
