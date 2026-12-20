@@ -98,8 +98,9 @@ export class SensusWaterMeterAccessory {
     // ── Eve History (fakegato) ────────────────────────────────────────────
     // Sensus delivers hourly usage a day late, so the built-in 10-minute timer is
     // disabled: we write each finished hour ourselves, back-dated to when it happened.
+    // Vendored copy without the Google Drive backend (see vendor/fakegato-history/README.md).
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const FakeGatoHistoryService = require('fakegato-history')(platform.api);
+    const FakeGatoHistoryService = require('../vendor/fakegato-history/fakegato-history.js')(platform.api);
     this.historyService = new FakeGatoHistoryService('energy', this.accessory, {
       log: platform.log,
       storage: 'fs',
